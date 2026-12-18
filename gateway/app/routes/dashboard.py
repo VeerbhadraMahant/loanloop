@@ -13,7 +13,7 @@ from app.db.models import Approval, AuditLog, Call, Handover, ServiceRequest
 from app.db.session import get_db
 from app.routes.actions.approvals import expire_if_stale
 from app.events import BLOCKED_CODES, _clean, customer_info
-from app.security.auth import require_dashboard
+from app.security.auth import require_admin, require_dashboard
 
 router = APIRouter(prefix="/dashboard", dependencies=[Depends(require_dashboard)])
 OUT = Path(__file__).resolve().parents[3] / "tools" / "out"  # <repo root>/tools/out
@@ -201,7 +201,7 @@ def _who(c) -> str:
     return parts[0] + (f" {parts[-1][0]}." if len(parts) > 1 else "")
 
 
-@router.post("/jobs/run")
+@router.post("/jobs/run", dependencies=[Depends(require_admin)])
 async def run_jobs():
     from app import jobs
     return {"runs": await jobs.run_all()}

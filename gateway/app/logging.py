@@ -6,7 +6,7 @@ _PATTERNS = [
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "[email]"),
     (re.compile(r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)"), "[card]"),
     (re.compile(r"(?<!\d)\d{9,18}(?!\d)"), "[num]"),
-    (re.compile(r"(?<!\d)[6-9]\d{9}(?!\d)"), "[mobile]"),
+    (re.compile(r"(?<!\d)[6-9]\d{4}[ -]?\d{5}(?!\d)"), "[mobile]"),
 ]
 
 
@@ -31,10 +31,9 @@ class RedactFilter(logging.Filter):
 
 
 def install() -> None:
-    for h in logging.getLogger().handlers:
-        h.addFilter(RedactFilter())
+    root = logging.getLogger()
+    if not root.handlers:  # logger-level filters skip child loggers; handler filters see every propagated record
+        root.addHandler(logging.StreamHandler())
     for name in ("", "uvicorn", "uvicorn.error", "uvicorn.access"):
-        lg = logging.getLogger(name)
-        lg.addFilter(RedactFilter())
-        for h in lg.handlers:
+        for h in logging.getLogger(name).handlers:
             h.addFilter(RedactFilter())

@@ -119,6 +119,8 @@ class PtpIn(ActionIn):
 @action("record_ptp", In=PtpIn, router=router)
 async def record_ptp(inp: PtpIn, session, db: AsyncSession, bg: BackgroundTasks) -> ActionResponse:
     lang = inp.language
+    if session.direction != "outbound" and session.tier < 2:  # amounts are tier 2 (CLAUDE.md 3.2)
+        return ActionResponse(ok=False, speak=t("tier_too_low", inp.language), error_code="TIER_TOO_LOW", next="need_tier_2")
     ctx = await _ctx(db, session)
     if ctx is None:
         return ActionResponse(ok=False, speak=t("dues_none", lang), error_code="NOT_FOUND", data={"dues": False})
@@ -164,6 +166,8 @@ class RtpIn(ActionIn):
 @action("record_rtp", In=RtpIn, router=router)
 async def record_rtp(inp: RtpIn, session, db: AsyncSession, bg: BackgroundTasks) -> ActionResponse:
     lang = inp.language
+    if session.direction != "outbound" and session.tier < 2:  # amounts are tier 2 (CLAUDE.md 3.2)
+        return ActionResponse(ok=False, speak=t("tier_too_low", lang), error_code="TIER_TOO_LOW", next="need_tier_2")
     ctx = await _ctx(db, session)
     if ctx is None:
         return ActionResponse(ok=False, speak=t("dues_none", lang), error_code="NOT_FOUND", data={"dues": False})
