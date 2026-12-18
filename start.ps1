@@ -4,8 +4,6 @@ param([switch]$Seed, [switch]$NoDev, [switch]$Dev)  # -Dev kept for old docs: de
 $Dev = -not $NoDev  # shadows the switch: on unless -NoDev
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-$ollama = 'http://127.0.0.1:11434'
-$model = 'qwen3:8b'
 
 # Docker
 docker info *> $null
@@ -15,27 +13,6 @@ docker compose up -d
 $rc = $LASTEXITCODE
 Pop-Location
 if ($rc -ne 0) { Write-Host 'docker compose up failed.' -ForegroundColor Red; exit 1 }
-
-# Ollama + model
-$tags = $null
-try { $tags = Invoke-RestMethod "$ollama/api/tags" -TimeoutSec 5 } catch {}
-if (-not $tags) {
-  Write-Host 'Ollama is not running; starting it in its own window...'
-  $env:OLLAMA_MODELS = 'D:\Work\Hackathons\gnani\ollama-models'
-  $env:OLLAMA_KEEP_ALIVE = '-1'
-  Start-Process powershell -ArgumentList '-NoExit', '-Command', "`$Host.UI.RawUI.WindowTitle='loanloop-ollama'; ollama serve"
-  for ($i = 0; $i -lt 15 -and -not $tags; $i++) {
-    Start-Sleep 2
-    try { $tags = Invoke-RestMethod "$ollama/api/tags" -TimeoutSec 2 } catch {}
-  }
-  if (-not $tags) { Write-Host "Ollama did not come up at $ollama within 30 s. Check its window." -ForegroundColor Red; exit 1 }
-}
-if (-not ($tags.models | Where-Object { $_.name -eq $model })) {
-  Write-Host "Model $model is not pulled. Run:" -ForegroundColor Red
-  Write-Host "  `$env:OLLAMA_MODELS='D:\Work\Hackathons\gnani\ollama-models'; ollama pull $model"
-  Write-Host '(restart Ollama after setting OLLAMA_MODELS so the server uses the same folder)'
-  exit 1
-}
 
 if ($Seed) {
   Push-Location (Join-Path $root 'gateway')
@@ -54,7 +31,7 @@ $svc = @(
 $pids = @{}
 foreach ($s in $svc) {
   $wd = Join-Path $root $s.dir
-  $devEnv = if ($s.name -eq 'voice') { "`$env:LLM_PROVIDER='sarvam'; `$env:LLM_FALLBACK='ollama'; " + $(if ($Dev) { "`$env:VOICE_DEV='1'; " } else { '' }) } elseif ($Dev -and $s.name -eq 'web') { "`$env:NEXT_PUBLIC_DEV='1'; " } else { '' }
+  $devEnv = if ($s.name -eq 'voice') { "`$env:LLM_PROVIDER='sarvam'; " + $(if ($Dev) { "`$env:VOICE_DEV='1'; " } else { '' }) } elseif ($Dev -and $s.name -eq 'web') { "`$env:NEXT_PUBLIC_DEV='1'; " } else { '' }
   $p = Start-Process powershell -WorkingDirectory $wd -PassThru -ArgumentList '-NoExit', '-Command', "`$Host.UI.RawUI.WindowTitle='loanloop-$($s.name)'; $devEnv$($s.cmd)"
   $pids[$s.name] = $p.Id
 }

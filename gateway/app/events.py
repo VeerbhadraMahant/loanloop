@@ -9,9 +9,13 @@ from fastapi.responses import StreamingResponse
 
 from app.logging import redact
 from app.security.auth import require_dashboard
+import redis.asyncio as aioredis
+
+from app.config import settings
 from app.sessions import redis
 
 STREAM = "ll:events"
+stream_redis = aioredis.from_url(settings.redis_url, decode_responses=True, max_connections=20)  # SSE blocks on xread: keep it off the shared pool
 router = APIRouter()
 _CIF = re.compile(r"\b[A-Z]{2,5}\d{6,}\b")  # CIF / loan-number style ids that logging.redact misses
 
@@ -71,7 +75,7 @@ async def stream(since: str | None = Query(default=None), last_event_id: str | N
     async def gen():
         last = start
         while True:
-            res = await redis.xread({STREAM: last}, block=15000, count=100)
+            res = await stream_redis.xread({STREAM: last}, block=15000, count=100)
             if not res:
                 yield ": keepalive\n\n"
                 continue

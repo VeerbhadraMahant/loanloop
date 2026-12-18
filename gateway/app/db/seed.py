@@ -6,6 +6,7 @@ import random
 from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.clock import today_ist
@@ -349,7 +350,18 @@ def add_persona_extras(out: list, loans: dict[int, m.Loan], REF: date) -> None:
         accts[cid].balance = bal
 
 
+def assert_local_db(url) -> None:
+    host = make_url(url).host
+    if host not in ("localhost", "127.0.0.1", "::1", "postgres"):
+        raise RuntimeError(f"refusing to drop and reseed non-local database host {host!r}")
+
+
 async def seed(engine: AsyncEngine, n_only: bool = False) -> int:
+    assert_local_db(engine.url)
+    return await _seed(engine, n_only)
+
+
+async def _seed(engine: AsyncEngine, n_only: bool = False) -> int:  # seed_if_empty calls this directly: it only seeds an empty remote DB
     from sqlalchemy.ext.asyncio import AsyncSession
 
     async with engine.begin() as c:

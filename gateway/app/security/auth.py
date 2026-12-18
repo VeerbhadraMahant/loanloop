@@ -40,6 +40,14 @@ async def require_dashboard(request: Request, authorization: str | None = Header
     await _check(authorization, settings.dashboard_token, x_ll_staff_session, "staff", roles, x_ll_customer_session)
 
 
+async def require_admin(x_ll_staff_session: str | None = Header(default=None)) -> None:
+    s = await authsess.get(x_ll_staff_session)
+    if s is None or s["kind"] != "staff":
+        raise HTTPException(401, "unauthorized")
+    if s["role"] != "admin":
+        raise HTTPException(403, "forbidden")
+
+
 async def require_phone(request: Request, key: str, authorization: str | None = Header(default=None),
                         x_ll_staff_session: str | None = Header(default=None),
                         x_ll_customer_session: str | None = Header(default=None)) -> None:

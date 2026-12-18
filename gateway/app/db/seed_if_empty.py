@@ -7,7 +7,7 @@ import asyncio
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.db.seed import seed
+from app.db.seed import _seed
 from app.db.session import engine
 
 
@@ -21,7 +21,7 @@ async def main() -> None:
     async with engine.connect() as c:
         empty = await needs_seed(c)
     if empty:
-        print("seed_if_empty: database empty, seeded customers:", await seed(engine))
+        print("seed_if_empty: database empty, seeded customers:", await _seed(engine))
     else:
         print("seed_if_empty: customers present, skipping seed")
     await engine.dispose()

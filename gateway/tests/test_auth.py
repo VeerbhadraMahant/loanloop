@@ -143,7 +143,8 @@ async def test_dashboard_matrix(client):
     assert got == [200, 200, 403, 403, 401]
     assert (await client.get("/dashboard/metrics", headers=BEARER_D)).status_code == 200
     assert (await client.post("/dashboard/jobs/run", headers=sh(e))).status_code == 403
-    assert (await client.post("/dashboard/jobs/run", headers=sh(m))).status_code == 200
+    assert (await client.post("/dashboard/jobs/run", headers=sh(m))).status_code == 403  # admin only (rule 6)
+    assert (await client.post("/dashboard/jobs/run", headers=sh(a))).status_code == 200
 
 
 async def test_events_stream_rejects_engineer_customer(client):

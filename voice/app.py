@@ -2149,9 +2149,11 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
             too_big = True
         if too_big:
             raise HTTPException(413, "too large")
-        raw = await request.body()
-        if len(raw) > MAX_UPLOAD:
-            raise HTTPException(413, "too large")
+        raw = b""
+        async for chunk in request.stream():  # chunked bodies have no Content-Length: stop at the cap
+            raw += chunk
+            if len(raw) > MAX_UPLOAD:
+                raise HTTPException(413, "too large")
         return raw
 
     def json_body(request: Request, raw: bytes) -> dict:
@@ -2263,6 +2265,8 @@ def create_app(settings: Settings | None = None, client: httpx.AsyncClient | Non
         provider, model, sett = await resolve_opts(body)
         if direction == "outbound" and case_id is None:
             raise HTTPException(422, "outbound needs case_id")
+        if who["kind"] != "service" and sum(1 for v in calls.values() if v.get("owner") == who["h"] and not v["ended"] and time.time() - v["ts"] <= TTL_S) >= 3:
+            raise HTTPException(429, "too many calls")
         res = await open_call(provider, model, sett, tts_q and body.get("tts") is not False, direction, case_id,
                               stream_q or body.get("stream") is True, pinned=cfg.dev and bool(body.get("llm") or body.get("model")),
                               app_session=request.headers.get("x-ll-customer-session") if direction == "inbound" and who["kind"] == "customer" else None)
