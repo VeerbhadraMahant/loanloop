@@ -155,10 +155,10 @@ def action(name: str, In: type[ActionIn], router: APIRouter, needs_session: bool
             # 4-5. serialise per call across processes: load-handle-save must not interleave (read-back is single-use)
             async with AsyncExitStack() as stack:
                 if needs_session:
-                    try:
-                        await stack.enter_async_context(sessions.redis.lock(f"lock:call:{call_id}", timeout=10, blocking_timeout=5))
-                    except LockError:
+                    lock = sessions.redis.lock(f"lock:call:{call_id}", timeout=30, blocking_timeout=5)
+                    if not await lock.acquire():
                         return await finish(err(None, "generic_error", "handover"), flags={"exception": "LockError"})
+                    stack.push_async_callback(_release, lock)
                 # 4. session + tier
                 if needs_session:
                     sess = await sessions.get(inp.call_id)
@@ -193,3 +193,10 @@ def action(name: str, In: type[ActionIn], router: APIRouter, needs_session: bool
         return fn
 
     return deco
+
+
+async def _release(lock) -> None:
+    try:
+        await lock.release()
+    except LockError:  # TTL ran out mid-action: the work is committed, so never turn it into a 500
+        log.warning("call lock expired before release")
