@@ -1,6 +1,7 @@
 // Same-origin proxy to the voice service: the browser reaches it only through here (behind proxy.ts Basic auth),
 // because the voice service spends paid Gnani/Sarvam credits. Forwards only the session ids (as headers), never the browser's cookies.
 import { originOk, sessionHeaders } from "@/lib/server";
+import { MAX_PROXY_BODY, tooLarge } from "@/lib/body-cap";
 export const maxDuration = 300; // CPU Ollama fallback replies can exceed a minute
 
 const VOICE = process.env.VOICE_URL ?? "http://127.0.0.1:8100";
@@ -34,11 +35,18 @@ async function proxy(req: Request, ctx: { params: Promise<{ path: string[] }> })
   if (EDGE_TOKEN) fwd["X-Voice-Edge-Token"] = EDGE_TOKEN;
   const ct = req.headers.get("content-type");
   if (ct) fwd["Content-Type"] = ct;
+  let body: ArrayBuffer | undefined;
+  if (req.method === "POST") {
+    const tooBig = () => new Response("Payload too large", { status: 413 });
+    if (tooLarge(req.headers.get("content-length"))) return tooBig();
+    body = await req.arrayBuffer();
+    if (body.byteLength > MAX_PROXY_BODY) return tooBig(); // chunked uploads have no content-length
+  }
   try {
     const upstream = await fetch(url, {
       method: req.method,
       headers: fwd,
-      body: req.method === "POST" ? await req.arrayBuffer() : undefined,
+      body,
       cache: "no-store",
       signal: req.signal,
     });

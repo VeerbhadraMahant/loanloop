@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { shouldReload } from "@/lib/reload-guard";
 
 // Browser only talks to its own origin; app/gw/[...path]/route.ts proxies to the gateway with the token.
 export const GATEWAY = "/gw";
@@ -62,7 +63,13 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   try { r = await fetch(`${GATEWAY}${path}`, init); }
   catch { throw new Error(DOWN); }
   if (r.status === 401 && typeof window !== "undefined") { // session expired: reload: the proxy opens a fresh demo session
-    window.location.reload(); // the proxy re-opens the panel with a fresh demo session
+    let last: number | null = null;
+    try { const v = sessionStorage.getItem("ll-401-reload"); last = v === null ? null : Number(v); } catch { /* private mode */ }
+    if (last !== null && Number.isNaN(last)) last = null;
+    if (shouldReload(Date.now(), last)) {
+      try { sessionStorage.setItem("ll-401-reload", String(Date.now())); } catch { /* private mode */ }
+      window.location.reload(); // the proxy re-opens the panel with a fresh demo session
+    }
     throw new Error("Session expired");
   }
   if (r.status === 502 || r.status === 503 || r.status === 504) throw new Error(DOWN);
