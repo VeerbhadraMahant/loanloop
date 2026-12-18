@@ -20,10 +20,12 @@ import re
 import time
 import typing
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from pydantic import ValidationError
+from redis.exceptions import LockError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import events, sessions
@@ -150,36 +152,43 @@ def action(name: str, In: type[ActionIn], router: APIRouter, needs_session: bool
                 bad = sorted({str(x["loc"][0]) for x in e.errors() if x["loc"]})
                 return await finish(err("INVALID_INPUT", "invalid_input"), flags={"fields": bad})
 
-            # 4. session + tier
-            if needs_session:
-                sess = await sessions.get(inp.call_id)
-                if sess is None:
-                    return await finish(err("NOT_VERIFIED", "not_verified", "need_tier_1"))
-                sess.language = inp.language
-                tier = sess.tier
-                need = TIER_FOR_ACTION.get(name, 2)
-                if tier < need:
-                    if tier == 0:
+            # 4-5. serialise per call across processes: load-handle-save must not interleave (read-back is single-use)
+            async with AsyncExitStack() as stack:
+                if needs_session:
+                    try:
+                        await stack.enter_async_context(sessions.redis.lock(f"lock:call:{call_id}", timeout=10, blocking_timeout=5))
+                    except LockError:
+                        return await finish(err(None, "generic_error", "handover"), flags={"exception": "LockError"})
+                # 4. session + tier
+                if needs_session:
+                    sess = await sessions.get(inp.call_id)
+                    if sess is None:
                         return await finish(err("NOT_VERIFIED", "not_verified", "need_tier_1"))
-                    return await finish(err("TIER_TOO_LOW", "tier_too_low", "need_tier_2"))
+                    sess.language = inp.language
+                    tier = sess.tier
+                    need = TIER_FOR_ACTION.get(name, 2)
+                    if tier < need:
+                        if tier == 0:
+                            return await finish(err("NOT_VERIFIED", "not_verified", "need_tier_1"))
+                        return await finish(err("TIER_TOO_LOW", "tier_too_low", "need_tier_2"))
 
-            for k in redacted:
-                write_audit(db, call_id=call_id, action=name, tier=tier, outcome="redacted", error_code="SECRET_DETECTED",
-                            latency_ms=ms(), flags={"security": "SECRET_DETECTED", "field": k})
+                for k in redacted:
+                    write_audit(db, call_id=call_id, action=name, tier=tier, outcome="redacted", error_code="SECRET_DETECTED",
+                                latency_ms=ms(), flags={"security": "SECRET_DETECTED", "field": k})
 
-            # 5. handler; commit before the Redis session is saved, events are published after (in finish)
-            try:
-                resp = await fn(inp, sess, db, bg)
-                await db.commit()
-            except Exception as e:
-                await db.rollback()
-                log.error("handler %s failed: %s", name, type(e).__name__)  # never log the message
-                return await finish(err(None, "generic_error", "handover"),
-                                    flags={"exception": type(e).__name__})
-            if sess is not None:
-                tier = sess.tier
-                await (sessions.delete(sess.call_id) if ends_session else sessions.save(sess))
-            return await finish(resp)
+                # 5. handler; commit before the Redis session is saved, events are published after (in finish)
+                try:
+                    resp = await fn(inp, sess, db, bg)
+                    await db.commit()
+                except Exception as e:
+                    await db.rollback()
+                    log.error("handler %s failed: %s", name, type(e).__name__)  # never log the message
+                    return await finish(err(None, "generic_error", "handover"),
+                                        flags={"exception": type(e).__name__})
+                if sess is not None:
+                    tier = sess.tier
+                    await (sessions.delete(sess.call_id) if ends_session else sessions.save(sess))
+                return await finish(resp)
 
         return fn
 
