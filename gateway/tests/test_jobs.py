@@ -186,8 +186,8 @@ async def test_dashboard_auth(client):
 
 
 async def test_dashboard_jobs_and_collections_masked(client, fresh):
-    r = await client.post("/dashboard/jobs/run", headers=DASH)
-    assert r.status_code == 200 and [x["job"] for x in r.json()["runs"]] == ["mark_overdue", "settle_ptps", "build_queue"]
+    assert (await client.post("/dashboard/jobs/run", headers=DASH)).status_code in (401, 403)  # the dashboard token is read-only (rule 6)
+    assert [x["job"] for x in await jobs.run_all()] == ["mark_overdue", "settle_ptps", "build_queue"]
     r = await client.get("/dashboard/collections", headers=DASH)
     d = r.json()
     assert set(d) == {"cases", "ptps", "rtps", "queue", "last_runs"}
