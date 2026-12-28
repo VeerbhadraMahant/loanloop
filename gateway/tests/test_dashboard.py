@@ -15,7 +15,8 @@ ENDPOINTS = ["/dashboard/calls", "/dashboard/calls/x/timeline", "/dashboard/hand
 
 
 def uid() -> str:
-    return "t" + uuid.uuid4().hex[:10]
+    # letters only: the redaction filter masks 9+ digit runs, which about 2% of raw hex ids contain
+    return "t" + uuid.uuid4().hex[:10].translate(str.maketrans("0123456789", "ghijklmnop"))
 
 
 @pytest.mark.parametrize("path", ENDPOINTS)

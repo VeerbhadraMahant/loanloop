@@ -7,7 +7,7 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![Next.js 16](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)
 
-A borrower calls, speaks in their own language, and gets the request finished on the same call: an EMI date changed, a payment traced, a statement sent. The agent never asks for a password or OTP, never reads out a full account number, and cannot make up a figure.
+A borrower calls, speaks in their own language, and gets the request finished on the same call: an EMI date changed, a payment traced, a statement sent. The agent never asks for a password or OTP, never reads out a full account number, and takes bank figures from the database instead of guessing them.
 
 [Live site](https://loanloop.vercel.app) · [Getting started](#getting-started) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](CONTRIBUTING.md)
 
@@ -54,11 +54,11 @@ Lenders have automated the calls they make to borrowers. The calls borrowers mak
 What makes it different:
 
 - **Several requests, one verification.** The caller verifies once and keeps going.
-- **Numbers come from the database.** The gateway writes every sentence that contains a bank figure, and the agent speaks it as written.
+- **Numbers come from the database.** The gateway writes the answer to every bank lookup. If the LLM rewords one and adds a number the gateway did not give, the gateway's own sentence is spoken instead.
 - **Sensitive details go out of band.** The full account number goes to the registered phone, not to the caller or the LLM.
 - **Language can change mid-call.** English, Hindi, Hinglish and Marathi are the core modes. Bengali, Gujarati, Kannada, Malayalam, Punjabi, Tamil and Telugu are in beta.
 
-The web app has four panels: **Customer** (mock bank app and voice calls), **Bank** (conversations, handovers, collections, requests, security), **Engineer** (voice lab and metrics) and **Admin** (everything the staff can see).
+The web app has four panels: **Customer** (mock bank app and voice calls), **Bank** (conversations, handovers, collections, requests, security), **Engineer** (metrics, and a voice lab that works in local dev mode only) and **Admin** (everything the staff can see).
 
 ## Architecture
 
@@ -77,10 +77,10 @@ flowchart LR
 
 What happens in a turn:
 
-1. The voice service transcribes the caller's audio and checks it for spoken secrets **before** the LLM sees it.
+1. The voice service transcribes the caller's audio and checks it for spoken secrets **before** the LLM sees it. A detected secret stops there.
 2. The LLM picks an action. It has no other way to reach bank data.
 3. The gateway authenticates the request, scans it for secrets again, checks the caller's tier, runs the action and writes the audit row.
-4. The gateway returns a ready-made sentence with masked values. The agent speaks it.
+4. The gateway returns a ready-made sentence with masked values for the agent to speak.
 5. SMS messages go out in the background, and staff panels update live.
 
 | Layer | Built with |
@@ -100,11 +100,11 @@ Access rises in tiers. The gateway enforces them in code, so a confused or manip
 | Tier | The caller has | They can reach |
 |---|---|---|
 | **0** | Done nothing yet | Branch and IFSC lookup, FAQ, password-reset guidance |
-| **1** | Given the registered mobile plus date of birth or the last 4 digits of the loan number | Masked details, EMI, balance, details by SMS, hardship help |
+| **1** | Signed in to the bank app, or given the registered mobile plus date of birth or the last 4 digits of the loan number | Masked details, EMI, balance, details by SMS, hardship help |
 | **2** | Also approved a prompt in the bank app | Payments, foreclosure quote and every account change |
 | **Never** | | Passwords, PINs, OTPs, CVVs and card numbers are not asked for or accepted |
 
-Outbound collection calls verify differently, by date of birth only, and allow only the dues and promise-to-pay actions at tier 1.
+Outbound collection calls verify by date of birth only. On those calls, hearing the dues and recording a promise or refusal to pay need tier 1; on inbound calls they need tier 2.
 
 | Rule | How it is enforced |
 |---|---|
@@ -113,9 +113,9 @@ Outbound collection calls verify differently, by date of birth only, and allow o
 | Full details go only to the registered phone | The SMS destination comes from the database, never from the caller. |
 | Account and loan numbers are encrypted at rest | Fernet encryption with a key from the environment. |
 | Guessing is limited | Three failed verifications per call, and per customer per hour. |
-| Changes need a read-back | The caller confirms the value first, and each confirmation works once. |
+| Changes need a read-back | For payment, account and promise-to-pay changes, the caller confirms the value first. Each confirmation works once. |
 | Staff see only what their role allows | The gateway checks the role on each staff route. Pages are blocked by default. |
-| Logs are redacted | A global filter covers application and access logs. |
+| Logs are redacted | The gateway filters emails, mobiles, card numbers and long numbers out of its application and access logs. |
 
 Found a hole? Please follow [SECURITY.md](SECURITY.md). The sign-in design is in [docs/AUTH-CONTRACT.md](docs/AUTH-CONTRACT.md).
 
@@ -124,17 +124,16 @@ Found a hole? Please follow [SECURITY.md](SECURITY.md). The sign-in design is in
 | What was measured | Result |
 |---|---|
 | Gateway latency under load | p50 14 ms, p95 33 ms, p99 49 ms |
-| Load | 1,000 simulated concurrent calls, about 86 requests per second for 4 minutes, 0 errors in about 18,900 requests |
-| Scripted calls, 7 beta languages on Sarvam | 139 of 140 passed |
-| Scripted calls, core languages on local `qwen3:8b` | 94 of 100 passed |
-| LLM time per turn on Sarvam, median | 0.23 s |
+| Load | 1,000 simulated concurrent calls, about 86 requests per second for 4 minutes, 0 errors in about 18,900 requests, measured after ramp-up |
+| Scripted calls, core languages on local `qwen3:8b` | 93 of 100 passed, including all 20 safety cases |
+| Typed turn on Sarvam, median and p95 | 0.40 s and 0.52 s |
 | First audio from streaming TTS | 120 to 226 ms, against 1.1 to 1.4 s for the full file |
 
 How to read these numbers:
 
 - They were measured in November 2026 on one laptop (i7-13650HX) that also ran the load generator, Postgres and Redis. The load test covers the gateway only, not speech or the LLM.
 - The scripted calls were typed, so they do not measure speech recognition.
-- The core-language set was scored on the local model. It has not been re-scored on Sarvam, which is now the usual LLM.
+- The scripted calls were scored on the local model. There is no saved full run on Sarvam, which is now the usual LLM.
 
 Raw load-test data is in [tools/out/loadtest.json](tools/out/loadtest.json), and more measurements are in [NOTES.md](NOTES.md).
 
@@ -199,7 +198,7 @@ This starts Postgres, Redis, the gateway, the voice service and the web app, and
 ```bash
 docker compose up -d
 cd gateway
-uv run python ../tools/seed_data.py
+uv run python ../tools/seed_data.py   # if Postgres is still starting, wait a few seconds and retry
 ```
 
 Then run each service in its own terminal:
@@ -209,11 +208,13 @@ Then run each service in its own terminal:
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # Terminal 2, from gateway/
-uv run uvicorn voice.app:app --host 127.0.0.1 --port 8100 --app-dir ..
+VOICE_DEV=1 uv run uvicorn voice.app:app --host 127.0.0.1 --port 8100 --app-dir ..
 
 # Terminal 3, from web/
-npm run dev
+NEXT_PUBLIC_DEV=1 npm run dev
 ```
+
+`VOICE_DEV` and `NEXT_PUBLIC_DEV` turn on the voice lab. Never set them on a public server.
 
 > Seeding drops and recreates every table in the configured database.
 
@@ -226,11 +227,11 @@ Start a call from the Customer panel, then speak or type:
 | Say | What you should see |
 |---|---|
 | "What is the IFSC of the Kothrud branch?" | An answer with no verification |
-| "What is my EMI?" | A request to verify. Priya's mobile is `9000014417` and her date of birth is 14 August 1991. |
-| "Why did my EMI go up?" | An approval prompt in the bank app, then the reason |
+| "What is my EMI?" | The amount and due date. Priya is signed in to the bank app, so the call starts at tier 1. |
+| "Why did my EMI go up?" | An approval prompt in the bank app. Approve it, then say "done" to hear the reason. |
 | "My password is sunshine42" | A warning, and nothing stored |
 
-More people to call as are in [docs/personas.md](docs/personas.md).
+The Customer panel always opens as Priya. She and the other seeded customers are described in [docs/personas.md](docs/personas.md).
 
 ## Configuration
 
@@ -240,11 +241,12 @@ The full list, with comments, is in [.env.example](.env.example) and [web/.env.e
 |---|---|---|
 | `ENCRYPTION_KEY` | Gateway | Encrypts account and loan numbers. The gateway will not start without it, and losing it makes stored numbers unreadable. |
 | `GATEWAY_SHARED_SECRET` | Gateway, voice | Lets the voice service call the gateway |
-| `DASHBOARD_TOKEN`, `PHONE_TOKEN` | Gateway | Separate tokens for scripts that read the dashboard or phone APIs |
+| `DASHBOARD_TOKEN` | Gateway, voice | Read-only dashboard access for scripts, and starting outbound calls. Both services need the same value. |
+| `PHONE_TOKEN` | Gateway | Lets scripts use the mock phone API |
 | `GNANI_SPEECH_API_KEY` | Voice | Speech to text and text to speech |
 | `LLM_PROVIDER` | Voice | `sarvam`, `ollama` or `gemini`. The code default is `ollama`; `start.ps1` and `render.yaml` set `sarvam`. |
 | `SARVAM_API_KEY` | Voice | Needed when the provider is `sarvam` |
-| `DEMO_OPEN_PANELS` | Gateway | `true` by default: anyone can open the demo panels. Set `false` to turn that off. |
+| `DEMO_OPEN_PANELS` | Gateway | `true` by default: anyone can open the demo panels. With `false` the panels cannot be opened, because the web app has no sign-in page. |
 
 The defaults in `.env.example` are for local use. The gateway refuses to start with them once `PUBLIC_GATEWAY_URL` is a public address.
 
@@ -310,7 +312,7 @@ loanloop/
 - **It is a demo bank.** There is no real SMS, core banking connection or credit decision.
 - **It runs in a browser.** There is no phone line.
 - **Speech reaches a provider first.** Gnani transcribes the audio before LoanLoop can scan it. After that, a detected secret goes no further.
-- **Secret detection uses keywords and patterns.** Unusual phrasing can get past it.
+- **Secret detection uses keywords and patterns.** Unusual phrasing can get past it. A secret word said inside a question, with no number, is treated as a question and reaches the LLM.
 - **The LLM can choose the wrong action.** The tiers and gateway-written figures limit the harm, but not every wrong turn.
 - **Seven languages are in beta.** No native speaker has reviewed their wording yet.
 - **Speech accuracy is not measured.** The benchmark tools exist, but the full run has not been done.

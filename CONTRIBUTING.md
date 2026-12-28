@@ -47,7 +47,7 @@ These protect the point of the project. A pull request that breaks one will not 
 - **Synthetic data only.** No real people, account numbers or bank branding, including in tests, screenshots and issues.
 - **No secrets in Git.** Keys and tokens belong in `gateway/.env`, `web/.env.local` or `.env.local`, which are ignored.
 - **Security is enforced in code, not in the prompt.** Tiers, masking, secret scrubbing and read-back checks live in the gateway.
-- **Masked values only** in API responses, logs and dashboards. Full details go only to the registered phone.
+- **Masked values only** in API responses, logs and dashboards. Full details go only to the registered phone, which is the mock SMS inbox here.
 - **Spoken figures come from the gateway.** Never let the LLM compute or invent an amount, date or reference number.
 
 ## Common tasks
