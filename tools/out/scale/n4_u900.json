@@ -1,0 +1,124 @@
+{
+  "users": 900,
+  "duration_s": 75,
+  "rps": 432.8494088976061,
+  "per_action": [
+    {
+      "action": "branch_lookup",
+      "p50": 15.0,
+      "p95": 31.0,
+      "p99": 57.0,
+      "count": 1213,
+      "failures": 0
+    },
+    {
+      "action": "check_approval",
+      "p50": 14.0,
+      "p95": 32.0,
+      "p99": 68.0,
+      "count": 1391,
+      "failures": 0
+    },
+    {
+      "action": "check_payment",
+      "p50": 18.0,
+      "p95": 39.0,
+      "p99": 72.0,
+      "count": 1974,
+      "failures": 0
+    },
+    {
+      "action": "confirm_readback",
+      "p50": 11.0,
+      "p95": 23.0,
+      "p99": 44.0,
+      "count": 4230,
+      "failures": 0
+    },
+    {
+      "action": "emi_info",
+      "p50": 17.0,
+      "p95": 38.0,
+      "p99": 67.0,
+      "count": 1389,
+      "failures": 0
+    },
+    {
+      "action": "end_call",
+      "p50": 17.0,
+      "p95": 37.0,
+      "p99": 73.0,
+      "count": 4005,
+      "failures": 0
+    },
+    {
+      "action": "phone_approve",
+      "p50": 11.0,
+      "p95": 24.0,
+      "p99": 41.0,
+      "count": 1392,
+      "failures": 0
+    },
+    {
+      "action": "report_secret_spoken",
+      "p50": 11.0,
+      "p95": 27.0,
+      "p99": 58.0,
+      "count": 605,
+      "failures": 0
+    },
+    {
+      "action": "request_app_approval",
+      "p50": 17.0,
+      "p95": 39.0,
+      "p99": 69.0,
+      "count": 1397,
+      "failures": 0
+    },
+    {
+      "action": "start_call",
+      "p50": 17.0,
+      "p95": 39.0,
+      "p99": 160.0,
+      "count": 4000,
+      "failures": 0
+    },
+    {
+      "action": "validate_ifsc",
+      "p50": 13.0,
+      "p95": 29.0,
+      "p99": 56.0,
+      "count": 1220,
+      "failures": 0
+    },
+    {
+      "action": "verify_caller",
+      "p50": 16.0,
+      "p95": 37.0,
+      "p99": 86.0,
+      "count": 3645,
+      "failures": 0
+    }
+  ],
+  "overall": {
+    "p50": 15.0,
+    "p95": 35.0,
+    "p99": 77.0,
+    "error_rate": 0.0
+  },
+  "measured_at": "2026-11-15T08:14:53.535857+00:00",
+  "host_note": "single dev box: load generator and gateway share CPU, so latencies are pessimistic; gateway workers=4",
+  "scale_meta": {
+    "N": 4,
+    "users": 900,
+    "loadgen_workers": 3,
+    "pool": 20,
+    "machine_cpu_pct": 33.6,
+    "gateway_cpu_pct_of_1core": 232,
+    "gateway_procs": 9,
+    "locust_cpu_pct_of_1core": 42,
+    "locust_procs": 10,
+    "docker": "loanloop-scale-postgres-1 29.56% | loanloop-scale-redis-1 9.59% | ",
+    "pg_conns": "86"
+  }
+}
