@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# LoanLoop web app
 
-## Getting Started
+The Next.js front end: the landing page, the customer's mock bank app and voice calls, and the bank and engineer panels. To run the whole project, see the [main README](../README.md#getting-started).
 
-First, run the development server:
+## Run it
+
+The gateway (`:8000`) and the voice service (`:8100`) must be running for the panels to work.
 
 ```bash
+cp .env.example .env.local
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Pages
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Path | Panel |
+|---|---|
+| `/` | Landing page and panel picker |
+| `/user/*`, `/phone`, `/call` | Customer |
+| `/bank/*`, `/staff`, `/ops`, `/collections`, `/call/outbound/*` | Bank |
+| `/dev`, `/metrics`, `/test-cases` | Engineer |
 
-## Learn More
+[`proxy.ts`](proxy.ts) checks the session and role on every page and blocks unknown paths. A new page must be added to its table, or it returns 404. The browser never calls the backends directly: `/gw/*` goes to the gateway and `/vx/*` to the voice service.
 
-To learn more about Next.js, take a look at the following resources:
+## Check it
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run lint
+npx tsc --noEmit
+node --test tests/unit/*.test.mjs
+npm run build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+The other files in `tests/` run against a live copy. Set `SMOKE_URL` if it is not on `http://localhost:3000`.
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+This project uses Next.js 16, which differs from earlier versions. Read [AGENTS.md](AGENTS.md) before changing framework code.

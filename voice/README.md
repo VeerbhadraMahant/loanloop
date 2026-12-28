@@ -1,9 +1,10 @@
 # LoanLoop voice agent
 
-Browser audio -> Gnani Prisma STT -> Ollama (qwen3:8b, 23 gateway actions as tools) -> gateway -> Gnani Timbre TTS.
+Browser audio -> Gnani Prisma STT -> LLM (gateway actions as tools) -> gateway -> Gnani Timbre TTS.
+The LLM is Sarvam in `start.ps1` and in the deployment. The code default is local Ollama (`qwen3:8b`), so set `LLM_PROVIDER=sarvam` when you start the service by hand.
 Uses the gateway's uv project; no extra dependencies.
 
-Run (gateway must be up on :8000, `ollama serve` with the model pulled):
+Run (gateway must be up on :8000; for the Ollama provider, also `ollama serve` with the model pulled):
 
     cd gateway
     uv run uvicorn voice.app:app --port 8100 --host 127.0.0.1 --app-dir ..
@@ -15,7 +16,7 @@ Test (all upstreams faked, no network, no Gnani credits):
 Env (process env, then `gateway/.env`): `GNANI_SPEECH_API_KEY` (fallback: `gnani_api_key` in repo-root `.env.local`),
 `GATEWAY_URL` (http://127.0.0.1:8000), `GATEWAY_SHARED_SECRET`, `OLLAMA_URL` (http://127.0.0.1:11434), `OLLAMA_MODEL` (qwen3:8b).
 
-LLM provider per call (hosted ones exist only for latency comparison; default stays local qwen3:8b, speech stays Gnani):
+LLM provider per call (speech is always Gnani):
 `LLM_PROVIDER` (ollama | gemini | sarvam, default ollama), `GEMINI_API_KEY`, `SARVAM_API_KEY` (both also read, case-insensitive,
 from repo-root `.env.local`), `GEMINI_MODEL` (gemini-3.5-flash-lite), `SARVAM_MODEL` (sarvam-105b-conversations),
 `GEMINI_BASE_URL` (https://generativelanguage.googleapis.com/v1beta/openai), `SARVAM_BASE_URL` (https://api.sarvam.ai/v1),

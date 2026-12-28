@@ -2,7 +2,7 @@
 
 The deployed LLM is Sarvam only (`sarvam-105b-conversations`, hosted). No Ollama service is deployed.
 
-Everything is synthetic data. People sign in with a per-user login (staff at `/staff/login`, customers at `/login`). `WEB_BASIC_AUTH` is an optional extra gate in front of both.
+Everything is synthetic data. The landing page opens each demo panel without a sign-in (`DEMO_OPEN_PANELS`, on by default). Set `WEB_BASIC_AUTH` to put a password in front of the whole site.
 
 ## 1. Generate secrets (once, keep them in a password manager)
 
@@ -39,6 +39,7 @@ Steps:
 | PUBLIC_GATEWAY_URL | `https://<gateway>.onrender.com`. Turns on the guard that refuses dev-default secrets. |
 | GNANI_SPEECH_API_KEY | Gnani key |
 | DEMO_STAFF_PASSWORD, DEMO_CUSTOMER_PASSCODE | **you must set them.** Your own strong password (12+ characters) and a 6-digit passcode. There are no defaults. Keep them out of Git. |
+| DEMO_OPEN_PANELS | optional, default `true`: anyone can open the demo panels. `false` turns them off; the web app has no sign-in page, so the panels are then unreachable. |
 | SESSION_TTL_S, JOBS_INTERVAL_S | optional (1800, 3600) |
 
 **voice** (`loanloop-voice`)
@@ -68,7 +69,7 @@ Import the repo, **Root Directory: `web`**. Env vars (Production):
 | Var | Value |
 |---|---|
 | GATEWAY_URL | `https://<gateway>.onrender.com` |
-| WEB_BASIC_AUTH | optional: `user:password` for an extra outer gate. Leave it out to rely on the sign-in pages. |
+| WEB_BASIC_AUTH | optional: `user:password` for an outer gate. Without it, anyone can open the demo panels. |
 | WEB_ALLOWED_ORIGINS | `https://<vercel domain>` |
 | VOICE_URL | `https://<voice>.onrender.com` |
 | VOICE_EDGE_TOKEN | same as voice (Render dashboard, `loanloop-voice`, Environment) |
@@ -102,9 +103,9 @@ To reset demo data deliberately (this DROPS all tables), run `uv run python ../t
 
 - [ ] `https://<gateway>.onrender.com/health` returns `{"ok":true}` (wait up to a minute if it was asleep); the laptop seed printed `seed_if_empty: database empty, seeded customers: ...`.
 - [ ] `https://<voice>/health` returns ok through the Vercel proxy path. Direct: `POST https://<voice-domain>/calls` without the edge token must return 401, and `/health` returns only `{"ok":true}`.
-- [ ] `/staff/login` signs in `manager@loanloop.demo` with your `DEMO_STAFF_PASSWORD`; a wrong password is refused (5 wrong tries lock the account for 15 minutes). If `WEB_BASIC_AUTH` is set, the site asks for it first.
-- [ ] `/bank` loads with customer data; a customer session cannot open it.
-- [ ] `/login` signs in a demo customer (registered mobile and `DEMO_CUSTOMER_PASSCODE`) and opens `/phone` and `/call`.
+- [ ] The landing page opens each panel: Customer, Engineer, Bank and Admin. If `WEB_BASIC_AUTH` is set, the site asks for it first.
+- [ ] `/bank` loads with customer data.
+- [ ] The Customer panel opens as Priya, and `/phone` and `/call` load.
 - [ ] A typed call on the call page completes a verify and an EMI query.
 - [ ] `/ops` live events update while the call runs (SSE).
 - [ ] Mic works on the call page (HTTPS is required; allow the browser permission).

@@ -1,177 +1,331 @@
 # LoanLoop
 
-A secure voice service desk for borrowers of a lender. Speech is all Gnani (Prisma STT, Timbre TTS, voice cloning); the LLM is not Gnani because Agent Builder access was not available: a local open model (Ollama `qwen3:8b`) for English, Hindi, Hinglish and Marathi, and Sarvam (`sarvam-105b-conversations`, hosted) for the seven other Gnani languages. Entry for the Gnani Great Indian AI Internship Challenge.
+**A secure voice service desk for bank borrowers, in 11 Indian language modes.**
 
-**All data is synthetic. "Sahyadri Finance Bank" is a fictional lender; there is no real bank branding, account or customer data anywhere in this repo.**
+[![CI](https://github.com/VeerbhadraMahant/loanloop/actions/workflows/ci.yml/badge.svg)](https://github.com/VeerbhadraMahant/loanloop/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/next.js-16-000000?logo=nextdotjs&logoColor=white)
 
-## Problem
+A borrower calls, speaks in their own language, and gets the request finished on the same call: an EMI date changed, a payment traced, a statement sent. The agent never asks for a password or OTP, never reads out a full account number, and takes bank figures from the database instead of guessing them.
 
-Indian lenders automate outbound calls, but borrower call-backs are still handled by people. Borrowers wait on hold, repeat themselves in their own language, cannot recall their own bank details, and are taught never to share secrets yet have no safe way to get help.
+[Live site](https://loanloop.vercel.app) · [Getting started](#getting-started) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](CONTRIBUTING.md)
 
-- RBI Ombudsman: 13.34 lakh complaints in FY 2024-25 (+13.55%); loans and advances are 29.25% of them.
-- More than 70% of calls to RBI's contact centre are in Hindi.
-- VoiceCodeBench (Aug 2026): the best of 12 ASR systems got every critical value right in only 68.7% of recordings.
-- RBI recovery-conduct directions effective 1 Jan 2027 require logging call times and counts, with records kept 6 months.
-- Of Gnani's 48 customer stories, 19 are outbound collections; none shows inbound servicing for a lender or several requests in one call.
+> **All data is synthetic.** "Sahyadri Finance Bank" is a fictional lender. There is no real bank, customer or account behind this project, and it does not send real SMS or move money.
 
-## What LoanLoop does
+LoanLoop was built for the Gnani Great Indian AI Internship Challenge.
 
-Every request ends with an action completed in the bank's system, and the agent is safe by design: it never takes secrets, never sees full sensitive values, and sends anything sensitive only to the customer's registered phone.
+## Contents
 
-- Secure details: branch IFSC lookup, IFSC validation, masked account/customer ID/mobile/email, full details by SMS to the registered mobile, password-reset guidance, spoken-secret interception.
-- Loan servicing: EMI amount and due date, "I already paid" (read-back, ledger check, reconciliation ticket, reminders paused), why the EMI went up, EMI date change, foreclosure quote and closure request, statements and interest certificates, nominee and address updates, hardship handover.
-- Several requests in one call without re-verifying; all 11 Gnani speech modes (English, Hindi, Hinglish, Marathi, plus Bengali, Gujarati, Kannada, Malayalam, Punjabi, Tamil and Telugu, the last seven marked beta) with mid-call switching; warm handover with a structured case record when unsure.
-- Every spoken figure comes from the gateway's `speak` text, built from the database, so the LLM cannot invent numbers.
+- [Why it exists](#why-it-exists)
+- [What it does](#what-it-does)
+- [Architecture](#architecture)
+- [Security model](#security-model)
+- [Results](#results)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Project structure](#project-structure)
+- [Limitations](#limitations)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Why it exists
+
+Lenders have automated the calls they make to borrowers. The calls borrowers make back are still hard to serve well: people wait on hold, explain themselves twice, cannot recall their own account details, and are rightly told never to share secrets on the phone.
+
+- The RBI Ombudsman received 13.34 lakh complaints in FY 2024-25, up 13.55% on the year before. Loans and advances were the largest category, at 29.25% ([RBI annual report](https://m.rbi.org.in/Scripts/PublicationsView.aspx?id=23441)).
+- Speech recognition alone is not safe enough for account numbers and amounts. On VoiceCodeBench, the best system recovered every critical value in only 68.7% of recordings ([paper](https://arxiv.org/abs/2608.28916)). LoanLoop reads values back before it acts on them.
+- From 1 January 2027, RBI directions require lenders to document the time and number of recovery calls and keep the record for six months ([RBI directions for small finance banks](https://www.rbi.org.in/Scripts/BS_CircularIndexDisplay.aspx?Id=13666)). LoanLoop writes an audit row for every action.
+
+## What it does
+
+| Area | What a caller can do |
+|---|---|
+| **Account details** | Look up a branch, check an IFSC, hear masked details, and have full details sent to the registered mobile |
+| **Loan servicing** | Ask for the EMI and due date, find out why it went up, report a payment already made, change the EMI date |
+| **Requests** | Get a foreclosure quote, ask to close a loan, order a statement or interest certificate, update a nominee or address |
+| **Savings and dues** | Hear the balance, recent transactions and overdue amount |
+| **Collections** | Record a promise to pay or a reason for not paying, with an outbound call flow for overdue loans |
+| **General questions** | Get answers from a bank FAQ of 80 topics |
+| **Human help** | Report hardship or ask for a person, who receives a structured summary of the call |
+
+What makes it different:
+
+- **Several requests, one verification.** The caller verifies once and keeps going.
+- **Numbers come from the database.** The gateway writes the answer to every bank lookup. If the LLM rewords one and adds a number the gateway did not give, the gateway's own sentence is spoken instead.
+- **Sensitive details go out of band.** The full account number goes to the registered phone, not to the caller or the LLM.
+- **Language can change mid-call.** English, Hindi, Hinglish and Marathi are the core modes. Bengali, Gujarati, Kannada, Malayalam, Punjabi, Tamil and Telugu are in beta.
+
+The web app has four panels: **Customer** (mock bank app and voice calls), **Bank** (conversations, handovers, collections, requests, security), **Engineer** (metrics, and a voice lab that works in local dev mode only) and **Admin** (everything the staff can see).
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  C["Caller (browser /call)"] -->|"WAV"| VS["Voice service (FastAPI :8100)"]
-  VS -->|audio| STT["Gnani Prisma STT"]
-  VS <-->|"tool calls"| LLM["LLM (not Gnani): Ollama qwen3:8b<br/>en, hi, hinglish, mr; Sarvam for bn, gu, kn, ml, pa, ta, te"]
-  VS -->|text| TTS["Gnani Timbre TTS"]
-  VS -->|"23 actions (HTTP, shared secret)"| GW["Secure Bank Gateway (FastAPI :8000)<br/>auth, secret scrub, tiers, masking, audit"]
-  GW --> PG[(Postgres: synthetic bank data, audit log)]
-  GW --> RD[(Redis: sessions, rate limits, event stream)]
-  GW -.->|"SMS / push (background)"| PH["Mock bank app<br/>/phone"]
-  GW -->|SSE, redacted| OPS["Ops dashboard<br/>/ops, /metrics (Next.js)"]
-  PH -->|"tap Approve"| GW
+  C["Browser<br/>Next.js web app"] <-->|"audio or text"| V["Voice service<br/>FastAPI :8100"]
+  V <-->|speech to text| STT["Gnani Prisma"]
+  V <-->|tool calls| LLM["Sarvam LLM"]
+  V <-->|text to speech| TTS["Gnani Timbre"]
+  V -->|"29 actions"| G["Secure bank gateway<br/>FastAPI :8000"]
+  G --> PG[("Postgres<br/>bank data, audit log")]
+  G --> R[("Redis<br/>sessions, limits, events")]
+  G -->|"SMS and approvals"| C
+  G -->|"live events, redacted"| O["Staff panels"]
 ```
 
-Request flow: the voice service's LLM calls an action, the gateway authenticates, scrubs secrets, checks the tier, runs the action, writes the audit row, publishes a live event, and returns `{ok, speak, data, next, error_code}`. The agent speaks `speak` exactly. Spoken secrets are caught in the voice service before the LLM sees them and reported via `report_secret_spoken` (type only). SMS and push go out as background tasks after the response.
+What happens in a turn:
+
+1. The voice service transcribes the caller's audio and checks it for spoken secrets **before** the LLM sees it. A detected secret stops there.
+2. The LLM picks an action. It has no other way to reach bank data.
+3. The gateway authenticates the request, scans it for secrets again, checks the caller's tier, runs the action and writes the audit row.
+4. The gateway returns a ready-made sentence with masked values for the agent to speak.
+5. SMS messages go out in the background, and staff panels update live.
+
+| Layer | Built with |
+|---|---|
+| Gateway | Python, FastAPI, SQLAlchemy 2 (async), Pydantic 2 |
+| Voice service | FastAPI, Gnani Prisma (STT) and Timbre (streaming TTS), Sarvam `sarvam-105b-conversations` |
+| Web | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Data | Postgres 16, Redis 7 |
+| Tests and tools | pytest, Node test runner, Locust, GitHub Actions |
+
+The LLM is replaceable. Set `LLM_PROVIDER` to `ollama` to use a local model (`qwen3:8b` by default) or to `gemini`.
 
 ## Security model
 
-Tiers: **0** public info (branch lookup, IFSC check, reset guidance); **1** registered mobile + DOB or loan last 4 (masked values, EMI, SMS, hardship); **2** tier 1 + approval tapped in the mock bank app (amounts, payments, foreclosure, every data change); **3** never (passwords, PINs, OTPs, CVV, card numbers are never asked, accepted, stored or returned).
+Access rises in tiers. The gateway enforces them in code, so a confused or manipulated LLM cannot skip one.
 
-| CLAUDE.md section 6 rule | How it is enforced | Tests |
+| Tier | The caller has | They can reach |
 |---|---|---|
-| 1 Secrets never collected | `security/scrub.py` scans every string in the raw body before validation (keywords, patterns, Luhn); returns `SECRET_DETECTED`; value is never stored or logged | `test_foundation.py`, `test_redact_leak.py` |
-| 2 Masked outputs only | single module `security/mask.py`; last-4 columns so masking never decrypts | `test_foundation.py`, `test_details.py` |
-| 3 Out-of-band delivery | SMS destination read from the DB, never from caller input | `test_details.py` |
-| 4 Tiers in code | `security/tiers.py` table + runner check; upgrades only via `verify_caller` and approved app approval | `test_verify.py`, `test_approvals.py` |
-| 5 Brute force | 3 failed verifications per call and per customer per hour, then handover only | `test_verify.py` |
-| 6 Gateway auth | shared-secret header on every action; people sign in (staff and customer doors, role checked on every route, a customer reaches only their own data); CORS closed | `test_foundation.py`, `test_auth.py`, `test_phone.py`, `tools/auth_attack_test.py` |
-| 7 Read-back before change | one-shot confirmations recorded in the session; changes refuse without them | `test_loans.py`, `test_requests.py` |
-| 8 No secrets in logs | global redaction filter incl. uvicorn access logs | `test_redact_leak.py` |
-| 9 Injection resistance | strict Pydantic schemas, extra fields scanned, caller text is data | `test_foundation.py` |
-| 10 Transcript minimisation | `tools/fetch_transcripts.py` redacts before storage | `tools/test_fetch_transcripts.py` |
+| **0** | Done nothing yet | Branch and IFSC lookup, FAQ, password-reset guidance |
+| **1** | Signed in to the bank app, or given the registered mobile plus date of birth or the last 4 digits of the loan number | Masked details, EMI, balance, details by SMS, hardship help |
+| **2** | Also approved a prompt in the bank app | Payments, foreclosure quote and every account change |
+| **Never** | | Passwords, PINs, OTPs, CVVs and card numbers are not asked for or accepted |
 
-Web: pages are blocked by default unless the signed-in role may open them, the proxies fail closed, `/gw/actions/*` is not exposed, and the browser only receives redacted data. Details: [docs/AUTH-CONTRACT.md](docs/AUTH-CONTRACT.md).
+Outbound collection calls verify by date of birth only. On those calls, hearing the dues and recording a promise or refusal to pay need tier 1; on inbound calls they need tier 2.
 
-## Measured results
-
-| Check | Result |
+| Rule | How it is enforced |
 |---|---|
-| Gateway tests | 293 pass (`cd gateway && uv run pytest -q`) |
-| Voice service and tools tests | 297 pass (`cd gateway && uv run pytest ../voice/tests ../tools -q`) |
-| Sign-in attack checks (live app) | 129 of 129 pass (`cd gateway && uv run python ../tools/auth_attack_test.py`): wrong role, one customer reading another, tampered cookies, odd URL spellings, call hijack, lockout |
-| Scripted calls, core languages (typed, `qwen3:8b`) | 94 of 100 (`tools/eval_agent.py`, `tools/eval_cases.jsonl`) |
-| Scripted calls, 7 beta languages (typed, Sarvam) | 139 of 140 (`tools/eval_cases_beta.jsonl`, see `tools/BETA_EVALS.md`) |
-| LLM time per turn (typed, median) | 2.55 s local `qwen3:8b` (core set), 0.23 s Sarvam (beta set) |
-| Call simulator (Priya + attacker) | all expectations met; transcript in `tools/out/simulate_transcript.txt` |
-| Load test | see below |
-| STT entity benchmark (Prisma v3 with vs without keyterms) | not run: tools are ready, Gnani credits are limited |
-| End-to-end voice-to-voice latency | not measured at scale: only short live Gnani checks |
+| Secrets are never kept | [`scrub.py`](gateway/app/security/scrub.py) scans every input with keywords, patterns and a Luhn check. Only the event is logged, never the value. |
+| Output is masked | One module, [`mask.py`](gateway/app/security/mask.py), formats every identifier. |
+| Full details go only to the registered phone | The SMS destination comes from the database, never from the caller. |
+| Account and loan numbers are encrypted at rest | Fernet encryption with a key from the environment. |
+| Guessing is limited | Three failed verifications per call, and per customer per hour. |
+| Changes need a read-back | For payment, account and promise-to-pay changes, the caller confirms the value first. Each confirmation works once. |
+| Staff see only what their role allows | The gateway checks the role on each staff route. Pages are blocked by default. |
+| Logs are redacted | The gateway filters emails, mobiles, card numbers and long numbers out of its application and access logs. |
 
-Load test: Locust, 1,000 concurrent simulated calls, spec think time 8-16 s (about 86 rps, inside the 50-125 rps target), 4 minutes, stats reset after ramp-up, 0 errors in about 18,900 requests.
+Found a hole? Please follow [SECURITY.md](SECURITY.md). The sign-in design is in [docs/AUTH-CONTRACT.md](docs/AUTH-CONTRACT.md).
 
-| Scope | p50 | p95 | p99 |
-|---|---|---|---|
-| Overall | 14 ms | 33 ms | 49 ms |
-| Worst action p95 (`start_call`) | 17 ms | 40 ms | 100 ms |
+## Results
 
-Target: p95 under 50 ms per action. Every action met it. Raw data: `tools/out/loadtest.json`. A stress run at about 457 rps (4x target) kept 0 errors but p95 rose to 120 ms (`tools/out/loadtest_stress_457rps.json`). These are single-box numbers: generator, gateway, Postgres and Redis share one machine.
+| What was measured | Result |
+|---|---|
+| Gateway latency under load | p50 14 ms, p95 33 ms, p99 49 ms |
+| Load | 1,000 simulated concurrent calls, about 86 requests per second for 4 minutes, 0 errors in about 18,900 requests, measured after ramp-up |
+| Scripted calls, core languages on local `qwen3:8b` | 93 of 100 passed, including all 20 safety cases |
+| Typed turn on Sarvam, median and p95 | 0.40 s and 0.52 s |
+| First audio from streaming TTS | 120 to 226 ms, against 1.1 to 1.4 s for the full file |
 
-## How to run (Windows)
+How to read these numbers:
 
-Prereqs: Docker Desktop, `uv`, Node, Ollama with `qwen3:8b` (`$env:OLLAMA_MODELS='D:\Work\Hackathons\gnani\ollama-models'; ollama pull qwen3:8b`), and a Gnani key (`GNANI_SPEECH_API_KEY` env, `gateway/.env`, or `gnani_api_key` in repo-root `.env.local`).
+- They were measured in November 2026 on one laptop (i7-13650HX) that also ran the load generator, Postgres and Redis. The load test covers the gateway only, not speech or the LLM.
+- The scripted calls were typed, so they do not measure speech recognition.
+- The scripted calls were scored on the local model. There is no saved full run on Sarvam, which is now the usual LLM.
 
-```
-.\start.ps1 -Seed     # checks Docker and Ollama, starts gateway, voice service and web, prints URLs
-.\stop.ps1
-```
+Raw load-test data is in [tools/out/loadtest.json](tools/out/loadtest.json), and more measurements are in [NOTES.md](NOTES.md).
 
-Then sign in (see "Signing in" below). Customers open `/call` (hold to talk; typed fallback and a voice-replies toggle on the page) and `/phone`. Staff open `/bank`, `/ops`, `/dev`, `/metrics`. Gnani credits are limited, so use the typed mode for casual testing.
+## Getting started
 
-Manual steps:
+### You need
 
-```
-cp .env.example gateway/.env          # then set ENCRYPTION_KEY (command in the file)
-cp web/.env.example web/.env.local    # the web app needs no tokens; people sign in
-docker compose up -d                  # Postgres :55432, Redis :56379
-cd gateway && uv sync
-uv run python ../tools/seed_data.py   # 200 synthetic customers (drops and recreates the dev DB)
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 4
-cd ../web && npm install && npm run build && npm run start -- -p 3000
-# voice service (from gateway/)
-cd ../gateway && uv run uvicorn voice.app:app --host 127.0.0.1 --port 8100 --app-dir ..
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), or Docker with Compose
+- [uv](https://docs.astral.sh/uv/), which also manages Python
+- [Node.js](https://nodejs.org/) 22
+- A [Sarvam](https://www.sarvam.ai/) API key for the LLM
+- A [Gnani](https://docs.gnani.ai/) speech API key for voice. Without one, you can still type to the agent.
 
-# simulated calls (reseed first; the seed is stateful)
-uv run --project tools python tools/simulate_call.py --scenario all --base http://127.0.0.1:8000
+### 1. Get the code and create the settings files
 
-# load test, details in tools/loadtest/README.md
-cd gateway && uv run python ../tools/loadtest/fixtures.py --export && cd ..
-LL_THINK=8,16 uv run --project tools python tools/loadtest/run.py --host http://127.0.0.1:8000
+```bash
+git clone https://github.com/VeerbhadraMahant/loanloop.git
+cd loanloop
+cp .env.example gateway/.env
+cp web/.env.example web/.env.local
 ```
 
-Use one host name for every page (`localhost` or `127.0.0.1`), because the sign-in cookie does not cross between them. Pages: `/call` (caller), `/phone` (mock bank app), `/ops`, `/metrics`.
+### 2. Fill in `gateway/.env`
 
-## Signing in
+Generate an encryption key:
 
-There are two doors. The staff page never links to the customer page, and the other way round.
-
-| Door | URL | Who |
-|---|---|---|
-| Staff | `http://localhost:3000/staff/login` | email and password |
-| Customer | `http://localhost:3000/login` | registered mobile and a 6-digit passcode |
-
-Staff roles:
-
-- `bank_manager`: `/bank`, `/ops`, `/collections`, outbound calls.
-- `engineer`: `/dev`, `/metrics`, `/test-cases`.
-- `admin`: everything above.
-
-A customer sees only their own `/phone` and `/call` pages. A customer cannot open a staff page.
-
-Demo logins are created by `.\start.ps1 -Seed`. Staff emails are `manager@`, `engineer@` and `admin@loanloop.demo`. Customers use their registered mobile (for example Priya, `9000014417`). The passwords are the `DEMO_STAFF_PASSWORD` and `DEMO_CUSTOMER_PASSCODE` values in `gateway/.env`. You choose them (none ship in the repo); with them empty the seed creates no demo logins.
-
-To create or change an account (the password is asked twice and is never printed; or set `LL_NEW_PASSWORD` for scripts):
-
-```
+```bash
 cd gateway
-uv run python -m app.db.create_user staff --email a@bank.example --name "A Name" --role bank_manager   # password: 12+ characters
-uv run python -m app.db.create_user staff --email a@bank.example --disable                              # or --enable
-uv run python -m app.db.create_user customer --mobile 9000014417                                        # passcode: exactly 6 digits
+uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+cd ..
 ```
 
-Sessions end after 30 minutes idle for staff and 15 minutes idle for customers, and after 8 hours in any case. After 5 wrong tries the account is locked for 15 minutes. There is no password reset or sign-up page.
+Then set these four values:
 
-## Why not Agent Builder
+```ini
+ENCRYPTION_KEY=<the key you just generated>
+LLM_PROVIDER=sarvam
+SARVAM_API_KEY=<your Sarvam key>
+GNANI_SPEECH_API_KEY=<your Gnani key, or leave empty to type only>
+```
 
-We had no Agent Builder access, so LoanLoop runs its own voice agent in `voice/`: Gnani Prisma STT, a local open LLM (Ollama `qwen3:8b`, tool calling over the 23 actions in `agent/actions.json`), the gateway, then Gnani Timbre TTS. This relaxes "no non-Gnani AI" for the LLM only. The seven beta languages route their LLM turns to Sarvam, because the small local model handled them poorly; `LLM_LANG_ROUTING=false` keeps everything local, and the local model is the fallback if Sarvam is down. Measured on an RTX 4060: about 1 s per tool call after a roughly 60 s first load. [docs/agent-builder-setup.md](docs/agent-builder-setup.md) is kept for reference only.
+### 3. Install the web packages
 
-## Layout
+```bash
+cd web
+npm ci
+cd ..
+```
 
-- `gateway/` FastAPI gateway: `app/routes/actions`, `security/`, `speak/`, `db/`, `events.py`, `tests/`
-- `web/` Next.js mock bank app, ops dashboard, metrics
-- `voice/` voice agent service (STT, Ollama LLM tool loop, gateway, TTS)
-- `agent/` system prompt, `actions.json`, keyterms (`apply_agent.py` is Agent Builder only, unused)
-- `start.ps1`, `stop.ps1` launcher
-- `tools/` seeding, simulator, STT corpus and benchmark, transcript fetch, `loadtest/`, `out/` results
-- `docs/` Gnani facts, personas, dashboard API, Agent Builder setup; `NOTES.md` decisions and numbers
+### 4. Start everything
 
-## v2 upgrade
-Reseed is recommended: `start.ps1 -Seed` (v2 adds savings, collections and outbound-call data). Gateway startup also adds the missing v2 columns to an existing Postgres database (`accounts.balance`, `accounts.hold_amount`, `calls.direction`), so an old DB boots without a reseed, but it will have no v2 demo data. `POST /dashboard/jobs/run` mutates state behind the read-only dashboard token: a demo-only shortcut, use a separate ops token in production.
+**Windows (PowerShell)**
+
+```powershell
+.\start.ps1 -Seed
+```
+
+This starts Postgres, Redis, the gateway, the voice service and the web app, and loads the demo data. Use `-Seed` the first time, or to reset the data. Stop with `.\stop.ps1`.
+
+**macOS and Linux**
+
+```bash
+docker compose up -d
+cd gateway
+uv run python ../tools/seed_data.py   # if Postgres is still starting, wait a few seconds and retry
+```
+
+Then run each service in its own terminal:
+
+```bash
+# Terminal 1, from gateway/
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2, from gateway/
+VOICE_DEV=1 uv run uvicorn voice.app:app --host 127.0.0.1 --port 8100 --app-dir ..
+
+# Terminal 3, from web/
+NEXT_PUBLIC_DEV=1 npm run dev
+```
+
+`VOICE_DEV` and `NEXT_PUBLIC_DEV` turn on the voice lab. Never set them on a public server.
+
+> Seeding drops and recreates every table in the configured database.
+
+### 5. Try it
+
+Open <http://localhost:3000> and choose a panel. No sign-in is needed. The Customer panel opens as Priya, a synthetic borrower.
+
+Start a call from the Customer panel, then speak or type:
+
+| Say | What you should see |
+|---|---|
+| "What is the IFSC of the Kothrud branch?" | An answer with no verification |
+| "What is my EMI?" | The amount and due date. Priya is signed in to the bank app, so the call starts at tier 1. |
+| "Why did my EMI go up?" | An approval prompt in the bank app. Approve it, then say "done" to hear the reason. |
+| "My password is sunshine42" | A warning, and nothing stored |
+
+The Customer panel always opens as Priya. She and the other seeded customers are described in [docs/personas.md](docs/personas.md).
+
+## Configuration
+
+The full list, with comments, is in [.env.example](.env.example) and [web/.env.example](web/.env.example). These matter most:
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `ENCRYPTION_KEY` | Gateway | Encrypts account and loan numbers. The gateway will not start without it, and losing it makes stored numbers unreadable. |
+| `GATEWAY_SHARED_SECRET` | Gateway, voice | Lets the voice service call the gateway |
+| `DASHBOARD_TOKEN` | Gateway, voice | Read-only dashboard access for scripts, and starting outbound calls. Both services need the same value. |
+| `PHONE_TOKEN` | Gateway | Lets scripts use the mock phone API |
+| `GNANI_SPEECH_API_KEY` | Voice | Speech to text and text to speech |
+| `LLM_PROVIDER` | Voice | `sarvam`, `ollama` or `gemini`. The code default is `ollama`; `start.ps1` and `render.yaml` set `sarvam`. |
+| `SARVAM_API_KEY` | Voice | Needed when the provider is `sarvam` |
+| `DEMO_OPEN_PANELS` | Gateway | `true` by default: anyone can open the demo panels. With `false` the panels cannot be opened, because the web app has no sign-in page. |
+
+The defaults in `.env.example` are for local use. The gateway refuses to start with them once `PUBLIC_GATEWAY_URL` is a public address.
+
+## Testing
+
+The tests fake Gnani and the LLM, so they need no API keys and cost nothing. The gateway suite needs Postgres and Redis running (`docker compose up -d`).
+
+```bash
+cd gateway
+uv run pytest -q                    # gateway
+uv run pytest ../voice/tests -q     # voice service
+uv run pytest ../tools -q           # tools
+
+cd ../web
+npm run lint
+npx tsc --noEmit
+node --test tests/unit/*.test.mjs
+```
+
+Against a running copy, you can also simulate whole calls, attack the sign-in and load-test the gateway:
+
+| Tool | What it does |
+|---|---|
+| [tools/simulate_call.py](tools/simulate_call.py) | Plays a full customer call and an attacker call against the gateway |
+| [tools/auth_attack_test.py](tools/auth_attack_test.py) | Tries wrong roles, tampered cookies and call hijacking |
+| [tools/eval_agent.py](tools/eval_agent.py) | Scores the agent on scripted calls (uses the LLM) |
+| [tools/loadtest/](tools/loadtest/README.md) | Runs 1,000 simulated concurrent calls with Locust |
+
+## Deployment
+
+The web app deploys to Vercel. The gateway, voice service, Postgres and Redis deploy to Render from [render.yaml](render.yaml). Follow [docs/DEPLOY.md](docs/DEPLOY.md) for the steps.
+
+The hosted demo runs on free plans. It can take about a minute to wake up, and it may be offline at times. Running it locally is the reliable way to try it.
+
+## Project structure
+
+```text
+loanloop/
+├── gateway/     Secure bank gateway: actions, tiers, masking, audit, database, tests
+├── voice/       Voice agent: speech, LLM tool loop, language handling, tests
+├── web/         Next.js app: landing page, customer app, bank and engineer panels
+├── agent/       System prompt, action definitions and speech key terms
+├── i18n/        Language registry and translations
+├── tools/       Seeding, call simulator, evaluations, load test
+├── deploy/      Dockerfiles and start script
+├── docs/        Deployment, sign-in design, personas, QA checklist
+├── start.ps1    Starts everything on Windows
+└── stop.ps1     Stops it
+```
+
+| Document | Read it for |
+|---|---|
+| [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying to Vercel and Render |
+| [docs/AUTH-CONTRACT.md](docs/AUTH-CONTRACT.md) | Sessions, roles and sign-in routes |
+| [docs/api-dashboard.md](docs/api-dashboard.md) | The dashboard and phone APIs |
+| [docs/personas.md](docs/personas.md) | The seeded demo customers |
+| [docs/qa-checklist.md](docs/qa-checklist.md) | A manual test of every feature |
+| [i18n/README.md](i18n/README.md) | How translations work |
+| [NOTES.md](NOTES.md) | Decisions and measurements, in date order |
 
 ## Limitations
 
-- A spoken secret reaches Gnani's STT/LLM pipeline before our gateway can scrub it. The gateway only guarantees it is never stored or logged by us and that the agent warns the caller.
-- The LLM can pick the wrong action or wording (the local model more often). Numbers stay safe because they come only from the gateway's `speak` text.
-- The seven beta languages have machine-made wording, word lists and test sets with no native-speaker review yet; their instant FAQ answers fire less often than in the core languages.
-- Sign-in has no password reset or sign-up, no per-device rate limit (anyone who knows a login can lock it for 15 minutes), and staff and customers share one web address.
-- Browser audio, not telephony: there is no phone line.
-- The load test is single-box (no network latency, no Gnani in the loop).
-- Only short live Gnani STT/TTS checks have been run; the STT benchmark and full end-to-end latency are not measured (credits are limited).
-- Mock bank only: no real SMS, push, core banking or credit decisions.
+- **It is a demo bank.** There is no real SMS, core banking connection or credit decision.
+- **It runs in a browser.** There is no phone line.
+- **Speech reaches a provider first.** Gnani transcribes the audio before LoanLoop can scan it. After that, a detected secret goes no further.
+- **Secret detection uses keywords and patterns.** Unusual phrasing can get past it. A secret word said inside a question, with no number, is treated as a question and reaches the LLM.
+- **The LLM can choose the wrong action.** The tiers and gateway-written figures limit the harm, but not every wrong turn.
+- **Seven languages are in beta.** No native speaker has reviewed their wording yet.
+- **Speech accuracy is not measured.** The benchmark tools exist, but the full run has not been done.
+- **The voice service is not built for scale yet.** Calls live in memory, with a limit of 50 per process.
+
+## Contributing
+
+Contributions are welcome, especially from native speakers of the beta languages. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Built by [Veerbhadra Mahant](https://github.com/VeerbhadraMahant) and [Ved Dhapodkar](https://github.com/Ved-221).
+
+## License
+
+LoanLoop is released under the [MIT License](LICENSE).
+
+The visual effects in `web/components/reactbits/` come from [React Bits](https://reactbits.dev) and keep their own license, [MIT with the Commons Clause](web/components/reactbits/LICENSE.md). You may use them as part of an application, but not sell or redistribute them on their own.
