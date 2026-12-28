@@ -9,7 +9,7 @@
 
 A borrower calls, speaks in their own language, and gets the request finished on the same call: an EMI date changed, a payment traced, a statement sent. The agent never asks for a password or OTP, never reads out a full account number, and takes bank figures from the database instead of guessing them.
 
-[Live site](https://loanloop.vercel.app) · [Getting started](#getting-started) · [Architecture](#architecture) · [Security](#security-model) · [Contributing](CONTRIBUTING.md)
+[Live site](https://loanloop.vercel.app) · [Getting started](#getting-started) · [Architecture](#architecture) · [Scale](#designed-for-100000-requests-per-second) · [Security](#security-model) · [Contributing](CONTRIBUTING.md)
 
 > **All data is synthetic.** "Sahyadri Finance Bank" is a fictional lender. There is no real bank, customer or account behind this project, and it does not send real SMS or move money.
 
@@ -22,6 +22,7 @@ LoanLoop was built for the Gnani Great Indian AI Internship Challenge.
 - [Architecture](#architecture)
 - [Security model](#security-model)
 - [Results](#results)
+- [Designed for 100,000 requests per second](#designed-for-100000-requests-per-second)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Testing](#testing)
@@ -127,6 +128,7 @@ Found a hole? Please follow [SECURITY.md](SECURITY.md). The sign-in design is in
 | Load | 1,000 simulated concurrent calls, about 86 requests per second for 4 minutes, 0 errors in about 18,900 requests, measured after ramp-up |
 | Scripted calls, core languages on local `qwen3:8b` | 93 of 100 passed, including all 20 safety cases |
 | Typed turn on Sarvam, median and p95 | 0.40 s and 0.52 s |
+| Best sustained rate from one 4-worker gateway | 433 requests per second at p95 35 ms, 0 errors |
 | First audio from streaming TTS | 120 to 226 ms, against 1.1 to 1.4 s for the full file |
 
 How to read these numbers:
@@ -135,7 +137,41 @@ How to read these numbers:
 - The scripted calls were typed, so they do not measure speech recognition.
 - The scripted calls were scored on the local model. There is no saved full run on Sarvam, which is now the usual LLM.
 
-Raw load-test data is in [tools/out/loadtest.json](tools/out/loadtest.json), and more measurements are in [NOTES.md](NOTES.md).
+Raw data is in [tools/out/loadtest.json](tools/out/loadtest.json) and the [worker sweep](tools/out/scale/SWEEP.md), and more measurements are in [NOTES.md](NOTES.md).
+
+## Designed for 100,000 requests per second
+
+The gateway keeps no call state in its own memory, so any replica can serve any request and the design adds capacity by adding replicas. This is the target architecture for 100,000 requests per second. At the pace of our simulated callers, that is about 1.16 million calls at once.
+
+```mermaid
+flowchart LR
+  C["Callers"] --> V["Voice workers<br/>scale on active calls"]
+  V <--> AI["AI routing layer<br/>Gnani speech, Sarvam LLM"]
+  V --> LB["Load balancer"]
+  LB --> G["Gateway<br/>495 replicas, 3 zones"]
+  G --> R[("Redis Cluster<br/>12 primaries")]
+  G --> PB["PgBouncer"] --> P[("Postgres<br/>16 shards, replicas")]
+  G --> K[["Event log"]]
+  K --> A["Audit writers"]
+  K --> S["SMS and push"]
+  K --> D["Live dashboards"]
+```
+
+| | Measured today | Design target |
+|---|---|---|
+| Throughput | 433 requests per second | 100,000 requests per second |
+| Gateway p95 | 35 ms | Under 50 ms |
+| Gateway | 1 replica, 4 workers | 495 replicas, 1,980 workers |
+| Load per replica | 433 requests per second | 202, or 303 with a zone lost |
+| Redis | 1 node | 12 primaries, 12 replicas |
+| Postgres | 1 node | 16 shards, each with a standby |
+| Audit, SMS and live events | Handled by the gateway | Moved to an event log |
+
+- **Sized from measurement.** The replica count comes from the measured rate of one gateway, with enough spare to lose a whole zone.
+- **Slow work leaves the request.** The caller waits for the session, the bank data and one durable audit write. SMS and live updates happen afterwards.
+- **Security does not bend.** Tiers, masking and guess limits apply on every replica. Under overload, new calls queue and no check is skipped.
+
+The right-hand column is a design and has not been load-tested. [docs/SCALING.md](docs/SCALING.md) has the full sizing, request path, failover plan, what is already in the code and the test stages to get there.
 
 ## Getting started
 
@@ -300,6 +336,7 @@ loanloop/
 | Document | Read it for |
 |---|---|
 | [docs/DEPLOY.md](docs/DEPLOY.md) | Deploying to Vercel and Render |
+| [docs/SCALING.md](docs/SCALING.md) | The design for 100,000 requests per second |
 | [docs/AUTH-CONTRACT.md](docs/AUTH-CONTRACT.md) | Sessions, roles and sign-in routes |
 | [docs/api-dashboard.md](docs/api-dashboard.md) | The dashboard and phone APIs |
 | [docs/personas.md](docs/personas.md) | The seeded demo customers |
@@ -316,7 +353,7 @@ loanloop/
 - **The LLM can choose the wrong action.** The tiers and gateway-written figures limit the harm, but not every wrong turn.
 - **Seven languages are in beta.** No native speaker has reviewed their wording yet.
 - **Speech accuracy is not measured.** The benchmark tools exist, but the full run has not been done.
-- **The voice service is not built for scale yet.** Calls live in memory, with a limit of 50 per process.
+- **The voice service is not built for scale yet.** Calls live in memory, with a limit of 50 per process. [docs/SCALING.md](docs/SCALING.md) covers what changes.
 
 ## Contributing
 
