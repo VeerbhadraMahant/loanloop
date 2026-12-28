@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security policy
+    url: https://github.com/VeerbhadraMahant/loanloop/blob/main/SECURITY.md
+    about: How to report a vulnerability without posting it publicly
